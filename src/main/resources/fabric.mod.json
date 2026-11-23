@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": "toastybuilder",
+  "version": "${version}",
+  "name": "Toasty Builder",
+  "description": "Baut .litematic-Schematics automatisch aus dem Inventar.",
+  "authors": ["6po"],
+  "environment": "client",
+  "entrypoints": {
+    "client": ["dev.toasty.builder.ToastyBuilder"]
+  },
+  "depends": {
+    "fabricloader": ">=0.17.0",
+    "minecraft": "~1.21.11",
+    "java": ">=21",
+    "fabric-api": "*"
+  },
+  "icon": "assets/toastybuilder/icon.png"
+}
