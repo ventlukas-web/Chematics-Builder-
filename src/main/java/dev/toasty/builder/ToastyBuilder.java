@@ -36,6 +36,7 @@ import java.util.stream.Stream;
 public final class ToastyBuilder implements ClientModInitializer {
     public static final String ID = "toastybuilder";
     public static final Printer PRINTER = new Printer();
+    public static final Mover MOVER = new Mover(PRINTER);
     private static KeyBinding toggleKey, originKey;
     private static boolean triedAutoLoad;
 
@@ -58,6 +59,7 @@ public final class ToastyBuilder implements ClientModInitializer {
                 else { setOrigin(mc.player.getBlockPos()); msg(mc, "Ursprung: " + fmt(PRINTER.origin), Formatting.GRAY); }
             }
             PRINTER.tick(mc);
+            MOVER.tick(mc);
         });
 
         HudElementRegistry.attachElementAfter(VanillaHudElements.MISC_OVERLAYS,
@@ -121,6 +123,12 @@ public final class ToastyBuilder implements ClientModInitializer {
                         .then(ClientCommandManager.argument("an", BoolArgumentType.bool()).executes(c -> {
                             Config.silent = BoolArgumentType.getBool(c, "an"); Config.save();
                             return ok(c, "Kamera bleibt ruhig: " + (Config.silent ? "an" : "aus"));
+                        })))
+                    .then(ClientCommandManager.literal("walk")
+                        .then(ClientCommandManager.argument("an", BoolArgumentType.bool()).executes(c -> {
+                            Config.walk = BoolArgumentType.getBool(c, "an"); Config.save();
+                            if (!Config.walk) MOVER.reset(MinecraftClient.getInstance());
+                            return ok(c, "Automatisch laufen: " + (Config.walk ? "an" : "aus"));
                         })))
                     .then(ClientCommandManager.literal("hud")
                         .then(ClientCommandManager.argument("an", BoolArgumentType.bool()).executes(c -> {
@@ -228,12 +236,14 @@ public final class ToastyBuilder implements ClientModInitializer {
     private static int setActive(CommandContext<FabricClientCommandSource> c, boolean on) {
         if (needSchem(c)) return 0;
         PRINTER.active = on;
+        if (!on) MOVER.reset(MinecraftClient.getInstance());
         return ok(c, on ? "Auto-Bau gestartet." : "Auto-Bau pausiert.");
     }
 
     private static void toggle(MinecraftClient mc) {
         if (PRINTER.schem == null) { msg(mc, "Kein Schematic geladen. /autobuild load <datei>", Formatting.RED); return; }
         PRINTER.active = !PRINTER.active;
+        if (!PRINTER.active) MOVER.reset(mc);
         msg(mc, PRINTER.active ? "Auto-Bau gestartet." : "Auto-Bau pausiert.", PRINTER.active ? Formatting.GREEN : Formatting.GRAY);
     }
 
@@ -298,6 +308,7 @@ public final class ToastyBuilder implements ClientModInitializer {
         List<String> lines = new ArrayList<>();
         lines.add(s.name);
         lines.add(PRINTER.done + "/" + s.count + "  (" + pct + "%)" + (PRINTER.wrong > 0 ? "  falsch: " + PRINTER.wrong : ""));
+        if (Config.walk && PRINTER.active && !MOVER.status.isEmpty()) lines.add("Bewegung: " + MOVER.status);
         if (!PRINTER.missingNear.isEmpty()) {
             StringBuilder sb = new StringBuilder("Fehlt: ");
             int n = 0;
@@ -321,7 +332,8 @@ public final class ToastyBuilder implements ClientModInitializer {
         ctx.drawTextWithShadow(tr, title, x + pad, y + pad, PRINTER.active ? 0xFFE6A8FF : 0xFFB8A8CC);
         int ly = y + pad + 11;
         for (int i = 0; i < lines.size(); i++) {
-            int col = i == 2 ? 0xFFFF7A9C : (i == 0 ? 0xFFFFFFFF : 0xFFCFC4E0);
+            String l = lines.get(i);
+            int col = l.startsWith("Fehlt") ? 0xFFFF7A9C : (i == 0 ? 0xFFFFFFFF : 0xFFCFC4E0);
             ctx.drawTextWithShadow(tr, lines.get(i), x + pad, ly, col);
             ly += 10;
         }

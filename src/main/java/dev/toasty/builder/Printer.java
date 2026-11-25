@@ -1,6 +1,7 @@
 package dev.toasty.builder;
 
 import it.unimi.dsi.fastutil.ints.IntArrayList;
+import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import net.minecraft.block.*;
@@ -42,7 +43,10 @@ public final class Printer {
     private BlockState[] rotPalette = new BlockState[0];
     private final Long2ObjectOpenHashMap<IntArrayList> buckets = new Long2ObjectOpenHashMap<>();
     private final Long2LongOpenHashMap lastTry = new Long2LongOpenHashMap();
+    private final Long2IntOpenHashMap posIndex = new Long2IntOpenHashMap();
     private long tick;
+    public long lastPlaceTick = Long.MIN_VALUE / 2;
+    public long ticks() { return tick; }
     private int cooldown;
 
     // Fortschritt (rundenweise ueber das ganze Schematic)
@@ -62,7 +66,7 @@ public final class Printer {
     public void unload() { schem = null; active = false; buckets.clear(); done = wrong = 0; need = new HashMap<>(); }
 
     public void rebuild() {
-        buckets.clear(); lastTry.clear();
+        buckets.clear(); lastTry.clear(); posIndex.clear(); posIndex.defaultReturnValue(-1);
         scanCursor = scanDone = scanWrong = 0; scanNeed = new HashMap<>();
         done = wrong = 0; need = new HashMap<>();
         if (schem == null) return;
@@ -72,6 +76,7 @@ public final class Printer {
             BlockPos p = worldPos(i);
             long key = ChunkPos.toLong(p.getX() >> 4, p.getZ() >> 4);
             buckets.computeIfAbsent(key, k -> new IntArrayList()).add(i);
+            posIndex.put(p.asLong(), i);
         }
     }
 
@@ -160,22 +165,98 @@ public final class Printer {
             if (plan == null) return false;
         }
 
+        place(mc, p, slot, plan);
+        lastTry.put(key, tick);
+        lastPlaceTick = tick;
+        return true;
+    }
+
+    private void place(MinecraftClient mc, ClientPlayerEntity p, int slot, Plan plan) {
+        PlayerInventory inv = p.getInventory();
         // Item in die Hand
         if (slot < 9) {
             inv.setSelectedSlot(slot);
         } else {
             mc.interactionManager.clickSlot(p.playerScreenHandler.syncId, slot, inv.getSelectedSlot(), SlotActionType.SWAP, p);
         }
-
         float oy = p.getYaw(), op = p.getPitch();
         p.networkHandler.sendPacket(new PlayerMoveC2SPacket.LookAndOnGround(plan.yaw, plan.pitch, p.isOnGround(), p.horizontalCollision));
         p.setYaw(plan.yaw); p.setPitch(plan.pitch);
         mc.interactionManager.interactBlock(p, Hand.MAIN_HAND, plan.hit);
         p.swingHand(Hand.MAIN_HAND);
         if (Config.silent) { p.setYaw(oy); p.setPitch(op); }
+    }
 
-        lastTry.put(key, tick);
+    // ---------------------------------------------------------------- Bewegung (fuer Mover)
+
+    private static final Item[] FILLER = {
+        Items.COBBLESTONE, Items.COBBLED_DEEPSLATE, Items.DIRT, Items.NETHERRACK, Items.STONE, Items.DEEPSLATE,
+        Items.ANDESITE, Items.DIORITE, Items.GRANITE, Items.TUFF, Items.BLACKSTONE, Items.END_STONE };
+
+    /** Setzt beim Hochbauen einen Block an pos (unter den Fuessen). Nimmt den Schematic-Block, sonst Fuellblock. */
+    public boolean placeBelow(MinecraftClient mc, BlockPos pos) {
+        ClientPlayerEntity p = mc.player;
+        ClientWorld w = mc.world;
+        if (p == null || w == null || mc.interactionManager == null) return false;
+        if (!w.getBlockState(pos).isReplaceable()) return false;
+        if (w.getBlockState(pos.down()).isReplaceable()) return false;
+        PlayerInventory inv = p.getInventory();
+        int slot = -1;
+        int idx = schem == null ? -1 : posIndex.get(pos.asLong());
+        if (idx >= 0) {
+            BlockState t = target(idx);
+            if (!skip(t) && t.isFullCube(w, pos)) slot = findSlot(inv, t.getBlock().asItem());
+        }
+        if (slot < 0) for (Item it : FILLER) { slot = findSlot(inv, it); if (slot >= 0) break; }
+        if (slot < 0) return false;
+        Vec3d hit = new Vec3d(pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5);
+        place(mc, p, slot, new Plan(new BlockHitResult(hit, Direction.UP, pos.down(), false), p.getYaw(), 90f));
+        lastTry.put(pos.asLong(), tick);
         return true;
+    }
+
+    public static boolean hasFiller(PlayerInventory inv) {
+        for (Item it : FILLER) if (findSlot(inv, it) >= 0) return true;
+        return false;
+    }
+
+    /** Naechstes Ziel: tiefste Schicht zuerst, dann naechster Block. Nur Bloecke mit Material und Stuetze. -1 = keins. */
+    public int findGoal(ClientWorld w, ClientPlayerEntity p, Long2LongOpenHashMap banned, long now) {
+        if (schem == null) return -1;
+        PlayerInventory inv = p.getInventory();
+        int pcx = p.getBlockX() >> 4, pcz = p.getBlockZ() >> 4;
+        int best = -1; long bestScore = Long.MAX_VALUE;
+        for (int cx = pcx - 8; cx <= pcx + 8; cx++) {
+            for (int cz = pcz - 8; cz <= pcz + 8; cz++) {
+                IntArrayList b = buckets.get(ChunkPos.toLong(cx, cz));
+                if (b == null || !w.getChunkManager().isChunkLoaded(cx, cz)) continue;
+                for (int k = 0; k < b.size(); k++) {
+                    int i = b.getInt(k);
+                    BlockState t = target(i);
+                    if (skip(t)) continue;
+                    BlockPos wp = worldPos(i);
+                    if (banned.get(wp.asLong()) > now) continue;
+                    BlockState cur = w.getBlockState(wp);
+                    if (isDone(cur, t)) continue;
+                    boolean slabFix = isDoubleSlab(t) && cur.getBlock() == t.getBlock();
+                    if (!slabFix && !cur.isReplaceable()) continue;
+                    if (!slabFix && !hasSupport(w, wp)) continue;
+                    if (findSlot(inv, t.getBlock().asItem()) < 0) continue;
+                    double dx = wp.getX() + 0.5 - p.getX(), dz = wp.getZ() + 0.5 - p.getZ();
+                    long score = (long) wp.getY() * 100_000L + (long) (Math.sqrt(dx * dx + dz * dz) * 10);
+                    if (score < bestScore) { bestScore = score; best = i; }
+                }
+            }
+        }
+        return best;
+    }
+
+    private static boolean hasSupport(ClientWorld w, BlockPos pos) {
+        for (Direction d : Direction.values()) {
+            BlockState s = w.getBlockState(pos.offset(d));
+            if (!s.isReplaceable() && !s.isAir()) return true;
+        }
+        return false;
     }
 
     private record Plan(BlockHitResult hit, float yaw, float pitch) {}

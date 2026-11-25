@@ -21,10 +21,13 @@ Baut `.litematic`-Schematics automatisch aus deinem Inventar – Block für Bloc
 | `speed <1-8>` | Blöcke pro Platzier-Tick (Standard 1) |
 | `delay <0-20>` | Pause nach dem Platzieren in Ticks (Standard 1) |
 | `silent <true/false>` | Kamera dreht sich nicht mit (Standard an) |
+| `walk <true/false>` | automatisch laufen, springen, hochbauen (Standard an) |
 | `hud <true/false>` | Fortschritts-HUD |
 | `missing` | Materialliste: was noch fehlt (Inventar abgezogen) |
 
 ## Verhalten
+- **Bewegung:** läuft selbst zum nächsten offenen Block (tiefste Schicht zuerst), springt Stufen hoch und baut sich nach oben (springen + Block unter sich), wenn ein Ziel höher als 3 Blöcke ist. Hochbau-Blöcke: passender Schematic-Block, sonst Cobblestone/Dirt/Netherrack/Stein … aus dem Inventar – diese Gerüst-Säulen bleiben stehen.
+- Keine Wegfindung: läuft geradeaus; springt nicht über Abgründe > 3 Blöcke oder in Lava/Feuer/Kakteen. Steckt er fest, überspringt er das Ziel kurz und nimmt ein anderes.
 - Nimmt Items aus Hotbar oder Inventar (tauscht sie in den aktuellen Slot).
 - Richtung (Treppen, Stämme, Öfen, Kolben, Stufen oben/unten, Türen …) wird per Simulation der Vanilla-Platzierung getroffen.
 - Doppelstufen werden in zwei Schritten gesetzt.

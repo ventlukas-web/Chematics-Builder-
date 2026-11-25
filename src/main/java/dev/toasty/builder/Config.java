@@ -16,6 +16,7 @@ public final class Config {
     public static int delay = 1;        // Pause in Ticks nach einer Platzierung (0–20)
     public static boolean silent = true; // Kamera dreht sich beim Platzieren nicht mit
     public static boolean hud = true;
+    public static boolean walk = true;  // automatisch laufen/springen/hochbauen
     public static String lastFile = "";
     public static int ox, oy, oz;
     public static int rot;              // 0, 90, 180, 270
@@ -29,6 +30,7 @@ public final class Config {
         delay = clamp(parse(p.getProperty("delay"), 1), 0, 20);
         silent = !"false".equals(p.getProperty("silent"));
         hud = !"false".equals(p.getProperty("hud"));
+        walk = !"false".equals(p.getProperty("walk"));
         lastFile = p.getProperty("lastFile", "");
         ox = parse(p.getProperty("ox"), 0); oy = parse(p.getProperty("oy"), 0); oz = parse(p.getProperty("oz"), 0);
         rot = parse(p.getProperty("rot"), 0);
@@ -37,7 +39,7 @@ public final class Config {
     public static void save() {
         Properties p = new Properties();
         p.setProperty("speed", "" + speed); p.setProperty("delay", "" + delay);
-        p.setProperty("silent", "" + silent); p.setProperty("hud", "" + hud);
+        p.setProperty("silent", "" + silent); p.setProperty("hud", "" + hud); p.setProperty("walk", "" + walk);
         p.setProperty("lastFile", lastFile);
         p.setProperty("ox", "" + ox); p.setProperty("oy", "" + oy); p.setProperty("oz", "" + oz);
         p.setProperty("rot", "" + rot);
