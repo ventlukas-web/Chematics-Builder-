@@ -55,6 +55,10 @@ public final class Printer {
     public int done, wrong;
     public Map<Item, Integer> need = new HashMap<>();
     public final Set<Item> missingNear = new LinkedHashSet<>();
+    /** Warum gerade nichts gesetzt wird (fürs HUD). */
+    public String reason = "";
+    public int placedTotal;
+    private int noSupport, notReplaceable, inReach;
 
     // ---------------------------------------------------------------- Setup
 
@@ -63,7 +67,7 @@ public final class Printer {
         rebuild();
     }
 
-    public void unload() { schem = null; active = false; buckets.clear(); done = wrong = 0; need = new HashMap<>(); }
+    public void unload() { schem = null; active = false; reason = ""; placedTotal = 0; buckets.clear(); done = wrong = 0; need = new HashMap<>(); }
 
     public void rebuild() {
         buckets.clear(); lastTry.clear(); posIndex.clear(); posIndex.defaultReturnValue(-1);
@@ -127,12 +131,18 @@ public final class Printer {
         cand.sort(Comparator.<int[]>comparingInt(a -> a[1]).thenComparingInt(a -> a[2]));
 
         missingNear.clear();
+        noSupport = notReplaceable = 0; inReach = cand.size();
         int placed = 0;
         for (int[] c : cand) {
             if (placed >= Config.speed) break;
             if (tryPlace(mc, p, c[0], eye, reach)) placed++;
         }
-        if (placed > 0) cooldown = Config.delay;
+        if (placed > 0) { cooldown = Config.delay; placedTotal += placed; reason = ""; }
+        else if (inReach == 0) reason = "kein Schematic-Block in Reichweite (Ursprung " + origin.getX() + " " + origin.getY() + " " + origin.getZ() + ")";
+        else if (!missingNear.isEmpty()) reason = "Material fehlt im Inventar";
+        else if (noSupport > 0) reason = "kein Nachbarblock zum Anklicken";
+        else if (notReplaceable > 0) reason = "andere Blöcke im Weg";
+        else reason = "";
     }
 
     private boolean tryPlace(MinecraftClient mc, ClientPlayerEntity p, int i, Vec3d eye, double reach) {
@@ -159,12 +169,13 @@ public final class Printer {
             if (slot < 0) { missingNear.add(item); return false; }
             plan = new Plan(new BlockHitResult(hit, side, pos, false), aimYaw(eye, hit), aimPitch(eye, hit));
         } else {
-            if (!cur.isReplaceable()) return false; // falscher Block steht da – nichts abbauen
+            if (!cur.isReplaceable()) { notReplaceable++; return false; } // falscher Block steht da – nichts abbauen
             if (slot < 0) { missingNear.add(item); return false; }
             plan = findPlan(p, w, pos, target, inv.getStack(slot), eye, reach);
-            if (plan == null) return false;
+            if (plan == null) { noSupport++; return false; }
         }
 
+        if (p.getBoundingBox().intersects(new net.minecraft.util.math.Box(pos)) && target.isFullCube(w, pos)) return false; // steht im Weg
         place(mc, p, slot, plan);
         lastTry.put(key, tick);
         lastPlaceTick = tick;

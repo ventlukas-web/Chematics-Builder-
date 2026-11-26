@@ -2,6 +2,8 @@ name: Build Toasty Builder
 on:
   push:
   workflow_dispatch:
+permissions:
+  contents: write
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -27,3 +29,9 @@ jobs:
         with:
           name: toasty-builder-jar
           path: build/libs/toasty-builder-*[0-9].jar
+      - name: Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release delete latest --yes --cleanup-tag || true
+          gh release create latest build/libs/toasty-builder-*[0-9].jar --title "Toasty Builder" --notes "Neueste Version des Toasty Builders. Die .jar in den mods-Ordner legen (nicht die .zip)."

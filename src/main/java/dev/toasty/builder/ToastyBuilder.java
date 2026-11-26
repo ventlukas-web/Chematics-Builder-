@@ -52,7 +52,11 @@ public final class ToastyBuilder implements ClientModInitializer {
 
         ClientTickEvents.END_CLIENT_TICK.register(mc -> {
             if (mc.player == null) { triedAutoLoad = false; PRINTER.active = false; return; }
-            if (!triedAutoLoad) { triedAutoLoad = true; autoLoad(mc); }
+            if (!triedAutoLoad) {
+                triedAutoLoad = true;
+                autoLoad(mc);
+                if (PRINTER.schem == null) msg(mc, "Toasty Builder ist aktiv. /autobuild list zeigt deine Schematics (Ordner .minecraft/schematics).", Formatting.GRAY);
+            }
             while (toggleKey.wasPressed()) toggle(mc);
             while (originKey.wasPressed()) {
                 if (PRINTER.schem == null) msg(mc, "Kein Schematic geladen.", Formatting.RED);
@@ -176,8 +180,11 @@ public final class ToastyBuilder implements ClientModInitializer {
         List<String> f = files();
         if (f.isEmpty()) return err(c, "Keine .litematic in " + dir());
         ok(c, f.size() + " Schematics:");
-        for (String s : f) c.getSource().sendFeedback(Text.literal(" • " + s).formatted(Formatting.GRAY));
-        return 1;
+        for (String s : f) c.getSource().sendFeedback(Text.literal(" • ").formatted(Formatting.DARK_GRAY)
+            .append(Text.literal(s).styled(st -> st.withColor(Formatting.LIGHT_PURPLE).withUnderline(true)
+                .withClickEvent(new net.minecraft.text.ClickEvent.RunCommand("/autobuild load " + s))
+                .withHoverEvent(new net.minecraft.text.HoverEvent.ShowText(Text.literal("Klicken: laden (Ursprung = deine Position)"))))));
+        return ok(c, "Auf einen Namen klicken zum Laden, dann P oder /autobuild start.");
     }
 
     private static int load(CommandContext<FabricClientCommandSource> c) {
@@ -193,7 +200,11 @@ public final class ToastyBuilder implements ClientModInitializer {
             PRINTER.active = false;
             ok(c, "Geladen: " + s.name + " (" + s.count + " Bloecke, " + (s.maxX - s.minX + 1) + "×"
                 + (s.maxY - s.minY + 1) + "×" + (s.maxZ - s.minZ + 1) + ")");
-            return ok(c, "Ursprung = deine Position " + fmt(o) + ". Mit /autobuild origin x y z anpassen, dann P oder /autobuild start.");
+            ok(c, "Ursprung = deine Position " + fmt(o) + ". Mit /autobuild origin x y z anpassen.");
+            c.getSource().sendFeedback(prefix().copy().append(Text.literal("[Jetzt bauen]").styled(st -> st.withColor(Formatting.GREEN).withBold(true)
+                .withClickEvent(new net.minecraft.text.ClickEvent.RunCommand("/autobuild start"))))
+                .append(Text.literal("  oder Taste P").formatted(Formatting.GRAY)));
+            return 1;
         } catch (Exception e) {
             return err(c, "Laden fehlgeschlagen: " + e.getMessage());
         }
@@ -308,7 +319,9 @@ public final class ToastyBuilder implements ClientModInitializer {
         List<String> lines = new ArrayList<>();
         lines.add(s.name);
         lines.add(PRINTER.done + "/" + s.count + "  (" + pct + "%)" + (PRINTER.wrong > 0 ? "  falsch: " + PRINTER.wrong : ""));
+        if (PRINTER.active && !PRINTER.reason.isEmpty()) lines.add("Status: " + PRINTER.reason);
         if (Config.walk && PRINTER.active && !MOVER.status.isEmpty()) lines.add("Bewegung: " + MOVER.status);
+        if (PRINTER.active) lines.add("Gesetzt: " + PRINTER.placedTotal);
         if (!PRINTER.missingNear.isEmpty()) {
             StringBuilder sb = new StringBuilder("Fehlt: ");
             int n = 0;
@@ -333,7 +346,7 @@ public final class ToastyBuilder implements ClientModInitializer {
         int ly = y + pad + 11;
         for (int i = 0; i < lines.size(); i++) {
             String l = lines.get(i);
-            int col = l.startsWith("Fehlt") ? 0xFFFF7A9C : (i == 0 ? 0xFFFFFFFF : 0xFFCFC4E0);
+            int col = l.startsWith("Fehlt") || l.startsWith("Status") ? 0xFFFF7A9C : (i == 0 ? 0xFFFFFFFF : 0xFFCFC4E0);
             ctx.drawTextWithShadow(tr, lines.get(i), x + pad, ly, col);
             ly += 10;
         }
